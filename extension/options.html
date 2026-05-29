@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Slack Extractor Settings</title>
+  <style>
+    body { font-family: system-ui, sans-serif; padding: 24px; max-width: 420px; color: #1d1c1d; }
+    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+    input { width: 100%; box-sizing: border-box; padding: 8px 10px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; }
+    input:focus { outline: none; border-color: #4a154b; box-shadow: 0 0 0 2px #e8d5ea; }
+    .row { display: flex; gap: 8px; margin-top: 12px; align-items: center; }
+    button { padding: 8px 16px; font-size: 13px; border: none; border-radius: 4px; cursor: pointer; }
+    #save { background: #4a154b; color: #fff; }
+    #save:hover { background: #3b1040; }
+    #reset { background: #f0f0f0; color: #444; }
+    #status { font-size: 12px; color: #007a5a; }
+  </style>
+</head>
+<body>
+  <label for="url">Server URL</label>
+  <input id="url" type="url" placeholder="http://localhost:8080" spellcheck="false" />
+  <div class="row" style="margin-top: 16px;">
+    <label style="display:flex;align-items:center;gap:8px;font-weight:normal;margin:0;cursor:pointer;">
+      <input id="dryRun" type="checkbox" />
+      Dry-run mode — capture messages but don't send to server
+    </label>
+  </div>
+  <div class="row">
+    <button id="save">Save</button>
+    <button id="reset">Reset to default</button>
+    <span id="status"></span>
+  </div>
+  <script src="options.js"></script>
+</body>
+</html>

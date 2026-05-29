@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Slack Content Extractor",
+  "version": "1.0",
+  "description": "Extracts Slack messages from web app for local storage",
+  "permissions": ["webNavigation", "storage", "contextMenus"],
+  "host_permissions": ["https://app.slack.com/*", "http://localhost/*", "http://127.0.0.1/*"],
+  "action": {
+    "default_title": "Slack Extractor Settings"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://app.slack.com/*"],
+      "js": ["selectors.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
