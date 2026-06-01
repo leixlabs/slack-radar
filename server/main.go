@@ -12,7 +12,6 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -254,36 +253,6 @@ func main() {
 		_, _ = w.Write([]byte(page))
 	})
 
-	http.HandleFunc("/api/debug-dom", func(w http.ResponseWriter, r *http.Request) {
-		if handleCORS(w, r) {
-			return
-		}
-		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-
-		var payload map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-			http.Error(w, "bad request", http.StatusBadRequest)
-			return
-		}
-		data, err := json.MarshalIndent(payload, "", "  ")
-		if err != nil {
-			http.Error(w, "bad request", http.StatusBadRequest)
-			return
-		}
-		const out = "../slack-dom-debug-latest.json"
-		if err := os.WriteFile(out, data, 0644); err != nil {
-			log.Printf("debug dump error: %v", err)
-			http.Error(w, "write failed", http.StatusInternalServerError)
-			return
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]string{"path": out})
-	})
-
 	addr := fmt.Sprintf("%s:%s", *host, *port)
 	log.Printf("Listening on http://%s", addr)
 	log.Fatal(http.ListenAndServe(addr, nil))
@@ -314,102 +283,12 @@ func handleAPIDocs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-	_, _ = w.Write([]byte(apiDocs()))
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write([]byte(apiDocsHTML()))
 }
 
-func apiDocs() string {
-	return `# Slack Radar API
-
-Base URL: ` + "`http://localhost:9901`" + `
-
-## Read Messages as Markdown
-
-` + "```bash" + `
-curl 'http://localhost:9901/api/read/md'
-curl 'http://localhost:9901/api/read/md?channel=identity-apac-team-only&sender=Lei'
-curl 'http://localhost:9901/api/read/md?from=2026-05-22&to=2026-05-29'
-` + "```" + `
-
-- Method: ` + "`GET`" + `
-- Response: ` + "`text/markdown`" + `
-- Default time range: latest 7 days when no ` + "`from`" + `/` + "`to`" + ` filter is provided.
-- Output order: newest date first, grouped by channel and thread.
-- Thread format: one ` + "`#### Thread ...`" + ` heading per thread; replies are indented under it.
-
-## Read Messages as HTML
-
-` + "```bash" + `
-curl 'http://localhost:9901/api/read/html'
-curl 'http://localhost:9901/api/read/html?channel=identity-apac-team-only&sender=Lei'
-curl 'http://localhost:9901/api/read/html?from=2026-05-22&to=2026-05-29'
-` + "```" + `
-
-- Method: ` + "`GET`" + `
-- Response: ` + "`text/html`" + `
-- Same query parameters as ` + "`/api/read/md`" + `.
-- Renders a full HTML page with an interactive outline sidebar (same look as the chrome-markdown-outline extension).
-
-## Read Messages as JSON
-
-` + "```bash" + `
-curl 'http://localhost:9901/api/read?channel=identity-apac-team-only&sender=Lei&from=2026-05-22&to=2026-05-29'
-` + "```" + `
-
-- Method: ` + "`GET`" + `
-- Response: ` + "`application/json`" + `
-- Response shape: ` + "`{ count, filters, messages }`" + `
-
-## Query Parameters
-
-Filters can be combined with AND semantics.
-
-- ` + "`channel`" + `, ` + "`channel_id`" + `, ` + "`channel_name`" + `: exact channel ID or name.
-- ` + "`sender`" + `: prefix match against sender name or sender ID.
-- ` + "`from`" + `, ` + "`since`" + `, ` + "`start`" + `: start time.
-- ` + "`to`" + `, ` + "`until`" + `, ` + "`end`" + `: end time.
-- ` + "`limit`" + `: max rows, defaults to ` + "`1000`" + `.
-
-Time values accept Slack timestamps, Unix seconds/milliseconds, RFC3339, or ` + "`YYYY-MM-DD`" + `.
-
-## Save Slack Messages
-
-` + "```bash" + `
-curl -X POST 'http://localhost:9901/api/slack' \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "team_id": "T123",
-    "channel_id": "C123",
-    "channel_name": "identity-apac-team-only",
-    "messages": [
-      {
-        "msg_ts": "1780036724.309499",
-        "thread_ts": null,
-        "sender_id": "U123",
-        "sender_name": "Lei Zhang",
-        "content": "hello",
-        "permalink": "https://example.slack.com/archives/C123/p1780036724309499"
-      }
-    ]
-  }'
-` + "```" + `
-
-- Method: ` + "`POST`" + `
-- Response: ` + "`{ \"upserted\": number }`" + `
-- Unique key: ` + "`channel_id + msg_ts`" + `.
-- If ` + "`thread_ts`" + ` is missing, the server attempts to recover it from ` + "`permalink`" + `.
-
-## Debug DOM Dump
-
-` + "```bash" + `
-curl -X POST 'http://localhost:9901/api/debug-dom' \
-  -H 'Content-Type: application/json' \
-  -d '{"example": true}'
-` + "```" + `
-
-- Method: ` + "`POST`" + `
-- Writes the payload to the local debug JSON file used during extractor debugging.
-`
+func apiDocsHTML() string {
+	return apiDocsTemplate
 }
 
 func normalizeMessageThreadTs(m *Message) {
@@ -1009,3 +888,6 @@ func inlineHTML(text string) string {
 
 //go:embed templates/page.html
 var pageTemplate string
+
+//go:embed templates/api-docs.html
+var apiDocsTemplate string

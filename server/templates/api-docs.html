@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Slack Radar API</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 800px; margin: 0 auto; padding: 2rem; color: #1a1a1a; background: #fafafa; }
+  h1 { border-bottom: 2px solid #e0e0e0; padding-bottom: 0.5rem; }
+  h2 { margin-top: 2rem; border-bottom: 1px solid #e0e0e0; padding-bottom: 0.25rem; }
+  h3 { margin-top: 1.5rem; }
+  code { background: #e8e8e8; padding: 0.15em 0.4em; border-radius: 3px; font-size: 0.9em; }
+  pre { background: #2d2d2d; color: #f8f8f2; padding: 1rem; border-radius: 6px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+  th, td { text-align: left; padding: 0.5rem 0.75rem; border-bottom: 1px solid #e0e0e0; }
+  th { background: #f0f0f0; }
+  .base-url { font-family: monospace; background: #fff3cd; padding: 0.25rem 0.5rem; border-radius: 4px; }
+  ul { padding-left: 1.5rem; }
+</style>
+</head>
+<body>
+<h1>Slack Radar API</h1>
+
+<p>Base URL: <span class="base-url">http://localhost:9901</span></p>
+
+<h2>Read Messages as Markdown</h2>
+
+<pre><code>curl 'http://localhost:9901/api/read/md'
+curl 'http://localhost:9901/api/read/md?channel=identity-apac-team-only&amp;sender=Lei'
+curl 'http://localhost:9901/api/read/md?from=2026-05-22&amp;to=2026-05-29'</code></pre>
+
+<ul>
+<li>Method: <code>GET</code></li>
+<li>Response: <code>text/markdown</code></li>
+<li>Default time range: latest 7 days when no <code>from</code>/<code>to</code> filter is provided.</li>
+<li>Output order: newest date first, grouped by channel and thread.</li>
+<li>Thread format: one <code>#### Thread ...</code> heading per thread; replies are indented under it.</li>
+</ul>
+
+<h2>Read Messages as HTML</h2>
+
+<pre><code>curl 'http://localhost:9901/api/read/html'
+curl 'http://localhost:9901/api/read/html?channel=identity-apac-team-only&amp;sender=Lei'
+curl 'http://localhost:9901/api/read/html?from=2026-05-22&amp;to=2026-05-29'</code></pre>
+
+<ul>
+<li>Method: <code>GET</code></li>
+<li>Response: <code>text/html</code></li>
+<li>Same query parameters as <code>/api/read/md</code>.</li>
+<li>Renders a full HTML page with an interactive outline sidebar (same look as the chrome-markdown-outline extension).</li>
+</ul>
+
+<h2>Read Messages as JSON</h2>
+
+<pre><code>curl 'http://localhost:9901/api/read?channel=identity-apac-team-only&amp;sender=Lei&amp;from=2026-05-22&amp;to=2026-05-29'</code></pre>
+
+<ul>
+<li>Method: <code>GET</code></li>
+<li>Response: <code>application/json</code></li>
+<li>Response shape: <code>{ count, filters, messages }</code></li>
+</ul>
+
+<h2>Query Parameters</h2>
+
+<p>Filters can be combined with AND semantics.</p>
+
+<table>
+<tr><th>Parameter</th><th>Description</th></tr>
+<tr><td><code>channel</code>, <code>channel_id</code>, <code>channel_name</code></td><td>Exact channel ID or name.</td></tr>
+<tr><td><code>sender</code></td><td>Prefix match against sender name or sender ID.</td></tr>
+<tr><td><code>from</code>, <code>since</code>, <code>start</code></td><td>Start time.</td></tr>
+<tr><td><code>to</code>, <code>until</code>, <code>end</code></td><td>End time.</td></tr>
+<tr><td><code>limit</code></td><td>Max rows, defaults to <code>1000</code>.</td></tr>
+</table>
+
+<p>Time values accept Slack timestamps, Unix seconds/milliseconds, RFC3339, or <code>YYYY-MM-DD</code>.</p>
+
+<h2>Save Slack Messages</h2>
+
+<pre><code>curl -X POST 'http://localhost:9901/api/slack' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "team_id": "T123",
+    "channel_id": "C123",
+    "channel_name": "identity-apac-team-only",
+    "messages": [
+      {
+        "msg_ts": "1780036724.309499",
+        "thread_ts": null,
+        "sender_id": "U123",
+        "sender_name": "Lei Zhang",
+        "content": "hello",
+        "permalink": "https://example.slack.com/archives/C123/p1780036724309499"
+      }
+    ]
+  }'</code></pre>
+
+<ul>
+<li>Method: <code>POST</code></li>
+<li>Response: <code>{ "upserted": number }</code></li>
+<li>Unique key: <code>channel_id + msg_ts</code>.</li>
+<li>If <code>thread_ts</code> is missing, the server attempts to recover it from <code>permalink</code>.</li>
+</ul>
+
+</body>
+</html>

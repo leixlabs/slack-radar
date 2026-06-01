@@ -87,6 +87,16 @@ Supported query parameters can be combined with AND semantics:
 
 Time values accept Slack timestamps, Unix seconds/milliseconds, RFC3339, or `YYYY-MM-DD`.
 
+### HTML
+
+```bash
+curl 'http://localhost:8080/api/read/html'
+curl 'http://localhost:8080/api/read/html?channel=identity-apac-team-only&sender=Lei'
+curl 'http://localhost:8080/api/read/html?from=2026-05-22&to=2026-05-29'
+```
+
+`/api/read/html` defaults to the latest 7 days when no time range is provided. Output is a styled HTML page grouped by channel and thread, with an interactive outline sidebar.
+
 ### Markdown
 
 ```bash
@@ -94,4 +104,4 @@ curl 'http://localhost:8080/api/read/md'
 curl 'http://localhost:8080/api/read/md?channel=identity-apac-team-only&sender=Lei'
 ```
 
-`/api/read/md` defaults to the latest 7 days when no time range is provided. Output is grouped by channel and thread.
+`/api/read/md` returns markdown output. Same defaults and grouping as `/api/read/html`.
