@@ -64,6 +64,7 @@ function extractMessagesFromContainer(container, scope) {
       } else {
         msg.thread_ts = rootTs;
       }
+      applyThreadTsFallback(msg);
       messages.push(msg);
     }
   } else if (scope === 'threadsView') {
@@ -83,6 +84,7 @@ function extractMessagesFromContainer(container, scope) {
           msg.thread_ts = null;
         }
       }
+      applyThreadTsFallback(msg);
       messages.push(msg);
     }
   } else {
@@ -97,6 +99,20 @@ function extractMessagesFromContainer(container, scope) {
   const compacted = compactAdjacentMessages(messages);
   console.log('[Slack Extractor] extracted', compacted.length, 'messages from', scope);
   return compacted;
+}
+
+function applyThreadTsFallback(msg) {
+  if (msg.thread_ts || !msg.permalink) return;
+  const threadTs = threadTsFromPermalink(msg.permalink);
+  if (threadTs) msg.thread_ts = threadTs;
+}
+
+function threadTsFromPermalink(permalink) {
+  try {
+    return new URL(permalink).searchParams.get('thread_ts') || null;
+  } catch (_) {
+    return null;
+  }
 }
 
 function compactAdjacentMessages(messages) {

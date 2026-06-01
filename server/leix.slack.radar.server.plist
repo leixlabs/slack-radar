@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Slack Radar Server — launchd Service
+
+  SETUP:
+    1. Build the binary:
+         cd /Users/lei/dev/personal/slack-radar/server
+         go build -o slack-radar-server .
+         mkdir -p ~/.local/bin && cp slack-radar-server ~/.local/bin/slack-radar-server
+
+    2. Install and start:
+         cp leix.slack.radar.server.plist ~/Library/LaunchAgents/
+         launchctl load ~/Library/LaunchAgents/leix.slack.radar.server.plist
+
+    MANAGE:
+         launchctl stop  leix.slack.radar.server
+         launchctl start leix.slack.radar.server
+         launchctl unload ~/Library/LaunchAgents/leix.slack.radar.server.plist
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>leix.slack.radar.server</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/lei/.local/bin/slack-radar-server</string>
+        <string>--data-dir</string>
+        <string>/Users/lei/dev/ob/slack</string>
+        <string>--port</string>
+        <string>9901</string>
+        <string>--host</string>
+        <string>127.0.0.1</string>
+    </array>
+
+    <!-- Start at login -->
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Restart if it crashes -->
+    <key>KeepAlive</key>
+    <true/>
+
+    <!-- Log files -->
+    <key>StandardOutPath</key>
+    <string>/tmp/slack-radar-server.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/tmp/slack-radar-server.error.log</string>
+
+    <!-- Nice priority (low CPU impact when idle) -->
+    <key>ProcessType</key>
+    <string>Background</string>
+
+    <key>Nice</key>
+    <integer>5</integer>
+</dict>
+</plist>

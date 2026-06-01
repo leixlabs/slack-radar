@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Markdown Outline Navigator - 配置</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+      max-width: 600px;
+      margin: 40px auto;
+      padding: 20px;
+      line-height: 1.6;
+      color: #333;
+    }
+    
+    h1 {
+      font-size: 24px;
+      margin-bottom: 8px;
+      color: #1a1a1a;
+    }
+    
+    .subtitle {
+      color: #666;
+      font-size: 14px;
+      margin-bottom: 24px;
+    }
+    
+    .section {
+      background: #f8f9fa;
+      border-radius: 8px;
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+    
+    .section-title {
+      font-size: 16px;
+      font-weight: 600;
+      margin-bottom: 12px;
+      color: #1a1a1a;
+    }
+    
+    .domain-list {
+      list-style: none;
+      padding: 0;
+      margin: 0 0 16px 0;
+    }
+    
+    .domain-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      background: white;
+      border: 1px solid #e1e4e8;
+      border-radius: 6px;
+      margin-bottom: 8px;
+    }
+    
+    .domain-name {
+      font-family: 'SF Mono', Monaco, monospace;
+      font-size: 14px;
+      color: #24292e;
+    }
+    
+    .domain-badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 12px;
+      margin-left: 8px;
+    }
+    
+    .domain-badge.default {
+      background: #e3f2fd;
+      color: #1976d2;
+    }
+    
+    .btn-remove {
+      background: #ffebee;
+      color: #c62828;
+      border: none;
+      padding: 4px 12px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 12px;
+      transition: background 0.2s;
+    }
+    
+    .btn-remove:hover {
+      background: #ffcdd2;
+    }
+    
+    .btn-remove:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    
+    .add-domain-form {
+      display: flex;
+      gap: 8px;
+    }
+    
+    .domain-input {
+      flex: 1;
+      padding: 10px 12px;
+      border: 1px solid #d0d7de;
+      border-radius: 6px;
+      font-size: 14px;
+    }
+    
+    .domain-input:focus {
+      outline: none;
+      border-color: #0969da;
+      box-shadow: 0 0 0 3px rgba(9, 105, 218, 0.1);
+    }
+    
+    .btn-add {
+      background: #2da44e;
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 500;
+      transition: background 0.2s;
+    }
+    
+    .btn-add:hover {
+      background: #2c974b;
+    }
+    
+    .empty-state {
+      text-align: center;
+      color: #666;
+      padding: 24px;
+      font-size: 14px;
+    }
+    
+    .help-text {
+      font-size: 13px;
+      color: #666;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid #e1e4e8;
+    }
+    
+    .help-text code {
+      background: #f3f4f6;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-family: 'SF Mono', Monaco, monospace;
+      font-size: 12px;
+    }
+    
+    .help-text ul {
+      margin: 8px 0;
+      padding-left: 20px;
+    }
+    
+    .help-text li {
+      margin-bottom: 4px;
+    }
+    
+    .notification {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      padding: 12px 20px;
+      background: #2da44e;
+      color: white;
+      border-radius: 6px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+      transform: translateX(150%);
+      transition: transform 0.3s ease;
+      z-index: 1000;
+    }
+    
+    .notification.show {
+      transform: translateX(0);
+    }
+    
+    .notification.error {
+      background: #cf222e;
+    }
+  </style>
+</head>
+<body>
+  <h1>Markdown Outline Navigator</h1>
+  <div class="subtitle">配置启用的域名列表</div>
+  
+  <div class="section">
+    <div class="section-title">当前启用的域名</div>
+    <ul class="domain-list" id="domainList">
+      <!-- 动态填充 -->
+    </ul>
+    
+    <form class="add-domain-form" id="addDomainForm">
+      <input 
+        type="text" 
+        class="domain-input" 
+        id="domainInput" 
+        placeholder="输入域名，如: example.com"
+        autocomplete="off"
+      >
+      <button type="submit" class="btn-add">添加</button>
+    </form>
+    
+    <div class="help-text">
+      <strong>支持的格式：</strong>
+      <ul>
+        <li><code>localhost</code> - 匹配 localhost 及所有端口（localhost:9901, localhost:3000 等）</li>
+        <li><code>example.com</code> - 精确匹配该域名</li>
+        <li><code>*.example.com</code> - 匹配所有子域名（api.example.com, docs.example.com 等）</li>
+      </ul>
+      <em>提示：修改配置后需要刷新页面才能生效</em>
+    </div>
+  </div>
+  
+  <div class="notification" id="notification"></div>
+  
+  <script src="options.js"></script>
+</body>
+</html>

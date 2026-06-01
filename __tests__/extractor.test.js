@@ -80,6 +80,20 @@ describe('threads.html — threads aggregation view', () => {
     const msgs = extractMessagesFromContainer(tv, 'threadsView');
     msgs.forEach(m => expect(m.channel_id).toBe('C08G884TEQ2'));
   });
+
+  test('falls back to permalink thread_ts when droppable thread is missing', () => {
+    const dom = new JSDOM(`
+      <div class="p-threads_view">
+        <div data-qa="message_container" data-msg-ts="1700000020.000001" data-msg-channel-id="C001">
+          <button data-qa="message_sender_name" data-message-sender="U001">Lei Zhang</button>
+          <a class="c-timestamp" href="https://example.slack.com/archives/C001/p1700000020000001?thread_ts=1700000000.000001&cid=C001"></a>
+          <div data-qa="message-text">reply</div>
+        </div>
+      </div>
+    `);
+    const msgs = extractMessagesFromContainer(dom.window.document.querySelector('.p-threads_view'), 'threadsView');
+    expect(msgs[0].thread_ts).toBe('1700000000.000001');
+  });
 });
 
 // ─── channel-open-threads.html ───────────────────────────────────────────────

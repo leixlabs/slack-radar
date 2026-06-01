@@ -1,13 +1,20 @@
 package main
 
 import (
+	"bytes"
 	"database/sql"
+	_ "embed"
 	"encoding/json"
+	"flag"
 	"fmt"
+	"html"
+	"html/template"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -43,6 +50,8 @@ VALUES
     (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
 ON CONFLICT(channel_id, msg_ts) DO UPDATE SET
     content      = excluded.content,
+    thread_ts    = excluded.thread_ts,
+    sender_id    = excluded.sender_id,
     sender_name  = excluded.sender_name,
     channel_name = excluded.channel_name,
     permalink    = excluded.permalink,
@@ -88,7 +97,15 @@ type ReadQuery struct {
 }
 
 func main() {
-	db, err := sql.Open("sqlite", "slack.db")
+	var (
+		dataDir = flag.String("data-dir", ".", "Directory to store slack.db")
+		port    = flag.String("port", "9901", "Server port")
+		host    = flag.String("host", "127.0.0.1", "Server host")
+	)
+	flag.Parse()
+
+	dbPath := filepath.Join(*dataDir, "slack.db")
+	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -102,6 +119,13 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	if n, err := backfillThreadTsFromPermalinks(db); err != nil {
+		log.Printf("thread_ts backfill error: %v", err)
+	} else if n > 0 {
+		log.Printf("Backfilled thread_ts for %d messages", n)
+	}
+
+	http.HandleFunc("/", handleAPIDocs)
 
 	http.HandleFunc("/api/slack", func(w http.ResponseWriter, r *http.Request) {
 		if handleCORS(w, r) {
@@ -127,6 +151,7 @@ func main() {
 			if m.MsgTs == "" {
 				continue
 			}
+			normalizeMessageThreadTs(&m)
 			res, err := db.Exec(upsert,
 				req.TeamID, req.ChannelID, req.ChannelName,
 				m.MsgTs, m.ThreadTs, m.SenderID, m.SenderName, m.Content, m.Permalink,
@@ -198,6 +223,37 @@ func main() {
 		_, _ = w.Write([]byte(renderMarkdown(messages, query)))
 	})
 
+	http.HandleFunc("/api/read/html", func(w http.ResponseWriter, r *http.Request) {
+		if handleCORS(w, r) {
+			return
+		}
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		query, err := readQueryFromRequest(r, true)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		messages, err := queryMessages(db, query)
+		if err != nil {
+			log.Printf("read html query error: %v", err)
+			http.Error(w, "query failed", http.StatusInternalServerError)
+			return
+		}
+
+		page, err := renderHTMLPage(messages, query)
+		if err != nil {
+			log.Printf("render html error: %v", err)
+			http.Error(w, "render failed", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(page))
+	})
+
 	http.HandleFunc("/api/debug-dom", func(w http.ResponseWriter, r *http.Request) {
 		if handleCORS(w, r) {
 			return
@@ -228,8 +284,9 @@ func main() {
 		json.NewEncoder(w).Encode(map[string]string{"path": out})
 	})
 
-	log.Println("Listening on http://localhost:8080")
-	log.Fatal(http.ListenAndServe("localhost:8080", nil))
+	addr := fmt.Sprintf("%s:%s", *host, *port)
+	log.Printf("Listening on http://%s", addr)
+	log.Fatal(http.ListenAndServe(addr, nil))
 }
 
 func handleCORS(w http.ResponseWriter, r *http.Request) bool {
@@ -242,6 +299,191 @@ func handleCORS(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	return false
+}
+
+func handleAPIDocs(w http.ResponseWriter, r *http.Request) {
+	if handleCORS(w, r) {
+		return
+	}
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	_, _ = w.Write([]byte(apiDocs()))
+}
+
+func apiDocs() string {
+	return `# Slack Radar API
+
+Base URL: ` + "`http://localhost:9901`" + `
+
+## Read Messages as Markdown
+
+` + "```bash" + `
+curl 'http://localhost:9901/api/read/md'
+curl 'http://localhost:9901/api/read/md?channel=identity-apac-team-only&sender=Lei'
+curl 'http://localhost:9901/api/read/md?from=2026-05-22&to=2026-05-29'
+` + "```" + `
+
+- Method: ` + "`GET`" + `
+- Response: ` + "`text/markdown`" + `
+- Default time range: latest 7 days when no ` + "`from`" + `/` + "`to`" + ` filter is provided.
+- Output order: newest date first, grouped by channel and thread.
+- Thread format: one ` + "`#### Thread ...`" + ` heading per thread; replies are indented under it.
+
+## Read Messages as HTML
+
+` + "```bash" + `
+curl 'http://localhost:9901/api/read/html'
+curl 'http://localhost:9901/api/read/html?channel=identity-apac-team-only&sender=Lei'
+curl 'http://localhost:9901/api/read/html?from=2026-05-22&to=2026-05-29'
+` + "```" + `
+
+- Method: ` + "`GET`" + `
+- Response: ` + "`text/html`" + `
+- Same query parameters as ` + "`/api/read/md`" + `.
+- Renders a full HTML page with an interactive outline sidebar (same look as the chrome-markdown-outline extension).
+
+## Read Messages as JSON
+
+` + "```bash" + `
+curl 'http://localhost:9901/api/read?channel=identity-apac-team-only&sender=Lei&from=2026-05-22&to=2026-05-29'
+` + "```" + `
+
+- Method: ` + "`GET`" + `
+- Response: ` + "`application/json`" + `
+- Response shape: ` + "`{ count, filters, messages }`" + `
+
+## Query Parameters
+
+Filters can be combined with AND semantics.
+
+- ` + "`channel`" + `, ` + "`channel_id`" + `, ` + "`channel_name`" + `: exact channel ID or name.
+- ` + "`sender`" + `: prefix match against sender name or sender ID.
+- ` + "`from`" + `, ` + "`since`" + `, ` + "`start`" + `: start time.
+- ` + "`to`" + `, ` + "`until`" + `, ` + "`end`" + `: end time.
+- ` + "`limit`" + `: max rows, defaults to ` + "`1000`" + `.
+
+Time values accept Slack timestamps, Unix seconds/milliseconds, RFC3339, or ` + "`YYYY-MM-DD`" + `.
+
+## Save Slack Messages
+
+` + "```bash" + `
+curl -X POST 'http://localhost:9901/api/slack' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "team_id": "T123",
+    "channel_id": "C123",
+    "channel_name": "identity-apac-team-only",
+    "messages": [
+      {
+        "msg_ts": "1780036724.309499",
+        "thread_ts": null,
+        "sender_id": "U123",
+        "sender_name": "Lei Zhang",
+        "content": "hello",
+        "permalink": "https://example.slack.com/archives/C123/p1780036724309499"
+      }
+    ]
+  }'
+` + "```" + `
+
+- Method: ` + "`POST`" + `
+- Response: ` + "`{ \"upserted\": number }`" + `
+- Unique key: ` + "`channel_id + msg_ts`" + `.
+- If ` + "`thread_ts`" + ` is missing, the server attempts to recover it from ` + "`permalink`" + `.
+
+## Debug DOM Dump
+
+` + "```bash" + `
+curl -X POST 'http://localhost:9901/api/debug-dom' \
+  -H 'Content-Type: application/json' \
+  -d '{"example": true}'
+` + "```" + `
+
+- Method: ` + "`POST`" + `
+- Writes the payload to the local debug JSON file used during extractor debugging.
+`
+}
+
+func normalizeMessageThreadTs(m *Message) {
+	if m.ThreadTs != nil && *m.ThreadTs != "" {
+		return
+	}
+	if m.Permalink == nil || *m.Permalink == "" {
+		return
+	}
+	if threadTs := permalinkThreadTs(*m.Permalink); threadTs != "" {
+		m.ThreadTs = &threadTs
+	}
+}
+
+func backfillThreadTsFromPermalinks(db *sql.DB) (int, error) {
+	rows, err := db.Query(`
+SELECT id, permalink
+FROM messages
+WHERE (thread_ts IS NULL OR thread_ts = '')
+  AND permalink LIKE '%thread_ts=%'`)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+
+	type update struct {
+		id       int64
+		threadTs string
+	}
+	updates := []update{}
+	for rows.Next() {
+		var id int64
+		var permalink string
+		if err := rows.Scan(&id, &permalink); err != nil {
+			return 0, err
+		}
+		if threadTs := permalinkThreadTs(permalink); threadTs != "" {
+			updates = append(updates, update{id: id, threadTs: threadTs})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	if len(updates) == 0 {
+		return 0, nil
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	stmt, err := tx.Prepare(`UPDATE messages SET thread_ts = ? WHERE id = ? AND (thread_ts IS NULL OR thread_ts = '')`)
+	if err != nil {
+		return 0, err
+	}
+	defer stmt.Close()
+
+	changed := 0
+	for _, u := range updates {
+		res, err := stmt.Exec(u.threadTs, u.id)
+		if err != nil {
+			return 0, err
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			changed += int(n)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return changed, nil
 }
 
 func readQueryFromRequest(r *http.Request, defaultLastSevenDays bool) (ReadQuery, error) {
@@ -350,7 +592,7 @@ func queryMessages(db *sql.DB, query ReadQuery) ([]ReadMessage, error) {
 SELECT id, team_id, channel_id, channel_name, msg_ts, thread_ts, sender_id, sender_name, content, permalink, extracted_at
 FROM messages
 WHERE ` + strings.Join(where, " AND ") + `
-ORDER BY date(CAST(msg_ts AS REAL), 'unixepoch', 'localtime'), channel_name, channel_id, COALESCE(NULLIF(thread_ts, ''), msg_ts), CAST(msg_ts AS REAL)
+ORDER BY date(CAST(msg_ts AS REAL), 'unixepoch', 'localtime') DESC, channel_name, channel_id, COALESCE(NULLIF(thread_ts, ''), msg_ts), CAST(msg_ts AS REAL)
 LIMIT ?`
 	args = append(args, query.Limit)
 
@@ -368,7 +610,88 @@ LIMIT ?`
 		}
 		messages = append(messages, m)
 	}
-	return messages, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	inferMissingThreadTs(messages)
+	sortReadMessages(messages)
+	return messages, nil
+}
+
+func inferMissingThreadTs(messages []ReadMessage) {
+	indexes := make([]int, len(messages))
+	for i := range messages {
+		indexes[i] = i
+	}
+	sort.SliceStable(indexes, func(i, j int) bool {
+		left := messages[indexes[i]]
+		right := messages[indexes[j]]
+		leftDay := formatSlackDay(left.MsgTs)
+		rightDay := formatSlackDay(right.MsgTs)
+		if leftDay != rightDay {
+			return leftDay < rightDay
+		}
+		leftChannel := channelLabel(left)
+		rightChannel := channelLabel(right)
+		if leftChannel != rightChannel {
+			return leftChannel < rightChannel
+		}
+		return slackTsLess(left.MsgTs, right.MsgTs)
+	})
+
+	for pos, messageIndex := range indexes {
+		if pos == 0 || pos == len(indexes)-1 {
+			continue
+		}
+		prev := messages[indexes[pos-1]]
+		next := messages[indexes[pos+1]]
+		current := messages[messageIndex]
+
+		if hasExplicitThreadTs(current) || !isEmptyMessage(current) {
+			continue
+		}
+		prevThread := explicitThreadTs(prev)
+		nextThread := explicitThreadTs(next)
+		if prevThread == "" || prevThread != nextThread {
+			continue
+		}
+		if formatSlackDay(prev.MsgTs) != formatSlackDay(current.MsgTs) || formatSlackDay(next.MsgTs) != formatSlackDay(current.MsgTs) {
+			continue
+		}
+		if channelLabel(prev) != channelLabel(current) || channelLabel(next) != channelLabel(current) {
+			continue
+		}
+
+		threadTs := prevThread
+		messages[messageIndex].ThreadTs = &threadTs
+	}
+}
+
+func sortReadMessages(messages []ReadMessage) {
+	sort.SliceStable(messages, func(i, j int) bool {
+		left := messages[i]
+		right := messages[j]
+
+		leftDay := formatSlackDay(left.MsgTs)
+		rightDay := formatSlackDay(right.MsgTs)
+		if leftDay != rightDay {
+			return leftDay > rightDay
+		}
+
+		leftChannel := channelLabel(left)
+		rightChannel := channelLabel(right)
+		if leftChannel != rightChannel {
+			return leftChannel < rightChannel
+		}
+
+		leftThread := effectiveThreadTs(left)
+		rightThread := effectiveThreadTs(right)
+		if leftThread != rightThread {
+			return slackTsLess(rightThread, leftThread)
+		}
+
+		return slackTsLess(left.MsgTs, right.MsgTs)
+	})
 }
 
 func renderMarkdown(messages []ReadMessage, query ReadQuery) string {
@@ -406,21 +729,21 @@ func renderMarkdown(messages []ReadMessage, query ReadQuery) string {
 			b.WriteString(fmt.Sprintf("## %s\n\n", day))
 		}
 
-		channel := m.ChannelID
-		if m.ChannelName != nil && *m.ChannelName != "" {
-			channel = "#" + *m.ChannelName
-		}
+		channel := channelLabel(m)
 		if channel != currentChannel {
+			if currentChannel != "" {
+				b.WriteString("\n\n")
+			}
 			currentChannel = channel
 			currentThread = ""
 			b.WriteString(fmt.Sprintf("### %s\n\n", markdownText(channel)))
 		}
 
-		thread := m.MsgTs
-		if m.ThreadTs != nil && *m.ThreadTs != "" {
-			thread = *m.ThreadTs
-		}
+		thread := effectiveThreadTs(m)
 		if thread != currentThread {
+			if currentThread != "" {
+				b.WriteString("\n\n")
+			}
 			currentThread = thread
 			b.WriteString(fmt.Sprintf("#### Thread %s\n\n", formatSlackTs(thread)))
 		}
@@ -432,7 +755,13 @@ func renderMarkdown(messages []ReadMessage, query ReadQuery) string {
 			sender = *m.SenderID
 		}
 
-		b.WriteString(fmt.Sprintf("- `%s` %s", formatSlackTime(m.MsgTs), markdownText(sender)))
+		itemPrefix := "- "
+		indentPrefix := "  "
+		if thread != m.MsgTs {
+			itemPrefix = "  - "
+			indentPrefix = "    "
+		}
+		b.WriteString(fmt.Sprintf("%s`%s` %s", itemPrefix, formatSlackTime(m.MsgTs), markdownText(sender)))
 		content := ""
 		if m.Content != nil {
 			content = strings.TrimSpace(*m.Content)
@@ -442,7 +771,7 @@ func renderMarkdown(messages []ReadMessage, query ReadQuery) string {
 		} else if strings.Contains(content, "\n") {
 			b.WriteString(":\n")
 			for _, line := range strings.Split(content, "\n") {
-				b.WriteString(fmt.Sprintf("  > %s\n", markdownText(line)))
+				b.WriteString(fmt.Sprintf("%s%s\n", indentPrefix, markdownText(line)))
 			}
 		} else {
 			b.WriteString(fmt.Sprintf(": %s\n", markdownText(content)))
@@ -450,6 +779,58 @@ func renderMarkdown(messages []ReadMessage, query ReadQuery) string {
 	}
 
 	return b.String()
+}
+
+func effectiveThreadTs(m ReadMessage) string {
+	if threadTs := explicitThreadTs(m); threadTs != "" {
+		return threadTs
+	}
+	return m.MsgTs
+}
+
+func hasExplicitThreadTs(m ReadMessage) bool {
+	return explicitThreadTs(m) != ""
+}
+
+func explicitThreadTs(m ReadMessage) string {
+	if m.ThreadTs != nil && *m.ThreadTs != "" {
+		return *m.ThreadTs
+	}
+	if m.Permalink != nil && *m.Permalink != "" {
+		return permalinkThreadTs(*m.Permalink)
+	}
+	return ""
+}
+
+func isEmptyMessage(m ReadMessage) bool {
+	return m.Content == nil || strings.TrimSpace(*m.Content) == ""
+}
+
+func channelLabel(m ReadMessage) string {
+	if m.ChannelName != nil && *m.ChannelName != "" {
+		return "#" + *m.ChannelName
+	}
+	return m.ChannelID
+}
+
+func slackTsLess(left string, right string) bool {
+	leftSeconds, leftMicros, leftOK := splitSlackTs(left)
+	rightSeconds, rightMicros, rightOK := splitSlackTs(right)
+	if leftOK && rightOK {
+		if leftSeconds != rightSeconds {
+			return leftSeconds < rightSeconds
+		}
+		return leftMicros < rightMicros
+	}
+	return left < right
+}
+
+func permalinkThreadTs(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return u.Query().Get("thread_ts")
 }
 
 func formatSlackTs(ts string) string {
@@ -505,3 +886,126 @@ func markdownText(text string) string {
 	text = strings.ReplaceAll(text, "\r", "\n")
 	return strings.ReplaceAll(text, "|", "\\|")
 }
+
+type pageData struct {
+	Title string
+	Body  template.HTML
+}
+
+func renderHTMLPage(messages []ReadMessage, query ReadQuery) (string, error) {
+	md := renderMarkdown(messages, query)
+	body := template.HTML(markdownToHTML(md))
+
+	tmpl, err := template.New("page").Parse(pageTemplate)
+	if err != nil {
+		return "", fmt.Errorf("parse template: %w", err)
+	}
+
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, pageData{Title: "Slack Messages", Body: body}); err != nil {
+		return "", fmt.Errorf("execute template: %w", err)
+	}
+	return buf.String(), nil
+}
+
+func markdownToHTML(md string) string {
+	lines := strings.Split(md, "\n")
+	var b strings.Builder
+
+	inUL := false
+	var itemLines []string
+
+	flushItem := func() {
+		if len(itemLines) == 0 {
+			return
+		}
+		text := strings.Join(itemLines, "\n")
+		b.WriteString("<li>")
+		b.WriteString(inlineHTML(text))
+		b.WriteString("</li>\n")
+		itemLines = nil
+	}
+
+	flushList := func() {
+		flushItem()
+		if inUL {
+			b.WriteString("</ul>\n")
+			inUL = false
+		}
+	}
+
+	for _, line := range lines {
+		trimmed := strings.TrimRight(line, " \t\r")
+
+		switch {
+		case strings.HasPrefix(trimmed, "# "):
+			flushList()
+			b.WriteString("<h1>" + inlineHTML(trimmed[2:]) + "</h1>\n")
+			continue
+		case strings.HasPrefix(trimmed, "## "):
+			flushList()
+			b.WriteString("<h2>" + inlineHTML(trimmed[3:]) + "</h2>\n")
+			continue
+		case strings.HasPrefix(trimmed, "### "):
+			flushList()
+			b.WriteString("<h3>" + inlineHTML(trimmed[4:]) + "</h3>\n")
+			continue
+		case strings.HasPrefix(trimmed, "#### "):
+			flushList()
+			b.WriteString("<h4>" + inlineHTML(trimmed[5:]) + "</h4>\n")
+			continue
+		case strings.HasPrefix(trimmed, "##### "):
+			flushList()
+			b.WriteString("<h5>" + inlineHTML(trimmed[6:]) + "</h5>\n")
+			continue
+		case strings.HasPrefix(trimmed, "###### "):
+			flushList()
+			b.WriteString("<h6>" + inlineHTML(trimmed[7:]) + "</h6>\n")
+			continue
+		}
+
+		if strings.TrimSpace(trimmed) == "" {
+			flushList()
+			continue
+		}
+
+		if strings.HasPrefix(trimmed, "- ") {
+			if !inUL {
+				b.WriteString("<ul>\n")
+				inUL = true
+			}
+			flushItem()
+			itemLines = append(itemLines, trimmed[2:])
+			continue
+		}
+
+		if inUL && len(itemLines) > 0 && strings.HasPrefix(trimmed, "  ") {
+			itemLines = append(itemLines, trimmed[2:])
+			continue
+		}
+
+		flushList()
+		b.WriteString("<p>" + inlineHTML(trimmed) + "</p>\n")
+	}
+
+	flushList()
+	return b.String()
+}
+
+func inlineHTML(text string) string {
+	parts := strings.Split(text, "`")
+	var b strings.Builder
+	for i, part := range parts {
+		if i%2 == 0 {
+			b.WriteString(html.EscapeString(part))
+		} else {
+			b.WriteString("<code>")
+			b.WriteString(html.EscapeString(part))
+			b.WriteString("</code>")
+		}
+	}
+	return b.String()
+}
+
+//go:embed templates/page.html
+var pageTemplate string
