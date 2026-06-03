@@ -116,7 +116,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ team_id, channel_id, channel_name, messages }),
       })
-        .then((r) => r.json())
+        .then(async (r) => {
+          const text = await r.text();
+          if (!r.ok) {
+            throw new Error(`Server ${r.status}: ${text.slice(0, 200)}`);
+          }
+          return JSON.parse(text);
+        })
         .then((data) => {
           console.log('[Slack Radar] saved:', data);
           updateStatus({

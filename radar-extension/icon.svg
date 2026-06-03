@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#2a2a3d"/>
+      <stop offset="100%" stop-color="#16162a"/>
+    </radialGradient>
+  </defs>
+
+  <!-- dark circular background -->
+  <circle cx="64" cy="64" r="64" fill="url(#bg)"/>
+
+  <!-- outer ring -->
+  <circle cx="64" cy="64" r="44" fill="none" stroke="#00ff88" stroke-width="3"/>
+
+  <!-- sweep wedge (upper-right quadrant) -->
+  <path d="M64,64 L64,20 A44,44 0 0,1 95.1,95.1 Z" fill="#00ff88" fill-opacity="0.25"/>
+
+  <!-- center S letter -->
+  <text x="64" y="64" text-anchor="middle" dominant-baseline="central"
+        font-family="Arial, Helvetica, sans-serif" font-size="42" font-weight="bold"
+        fill="#00ff88" letter-spacing="2">S</text>
+
+  <!-- blip on the ring where sweep hits -->
+  <circle cx="95" cy="33" r="6" fill="#00ff88"/>
+</svg>

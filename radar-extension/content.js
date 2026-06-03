@@ -239,13 +239,27 @@ function sendMessages(messages) {
   });
   console.log('[Slack Extractor] sendMessages:', messages.length, 'total,', fresh.length, 'new');
   if (!fresh.length) return;
-  chrome.runtime.sendMessage({
-    action: 'save',
-    team_id: teamId,
-    channel_id: channelId,
-    channel_name: channelName,
-    messages: fresh,
-  });
+
+  // Group by channel_id so cross-channel views (e.g. Threads) work correctly.
+  // When the URL doesn't contain a channel ID, we use each message's own
+  // channel_id from the DOM attribute.
+  const groups = new Map();
+  for (const m of fresh) {
+    const gid = m.channel_id || channelId;
+    if (!gid) continue;
+    if (!groups.has(gid)) groups.set(gid, []);
+    groups.get(gid).push(m);
+  }
+
+  for (const [gid, msgs] of groups) {
+    chrome.runtime.sendMessage({
+      action: 'save',
+      team_id: teamId,
+      channel_id: gid,
+      channel_name: channelName || null,
+      messages: msgs,
+    });
+  }
 }
 
 function waitForEl(selector, cb, timeout = 5000) {
@@ -307,27 +321,26 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
     });
   });
 
+  function isInContentEditable(node) {
+    return node.closest && node.closest('[contenteditable="true"]') !== null;
+  }
+
   const handleMutations = debounce((mutations) => {
     let shouldScanVisible = false;
     for (const mutation of mutations) {
       for (const node of mutation.addedNodes) {
         if (node.nodeType !== 1) continue;
-        console.log('[Slack Extractor] MutationObserver: new node', node.tagName, node.className?.toString?.().slice(0, 80));
+        // Skip nodes inside the message input area — constant DOM churn from typing
+        if (isInContentEditable(node)) continue;
 
         // Flexpane appeared
-        const flexpane = node.matches(SELECTORS.flexpane)
-          ? node
-          : node.querySelector && node.querySelector(SELECTORS.flexpane);
-        if (flexpane) {
+        if (node.matches?.(SELECTORS.flexpane) || node.querySelector?.(SELECTORS.flexpane)) {
           shouldScanVisible = true;
           scheduleVisibleScans([250, 750, 1500]);
         }
 
         // Threads aggregation view appeared
-        const threadsView = node.matches(SELECTORS.threadsView)
-          ? node
-          : node.querySelector && node.querySelector(SELECTORS.threadsView);
-        if (threadsView) {
+        if (node.matches?.(SELECTORS.threadsView) || node.querySelector?.(SELECTORS.threadsView)) {
           shouldScanVisible = true;
           scheduleVisibleScans([250, 750, 1500]);
         }

@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { JSDOM } = require('jsdom');
 
-const { extractMessage, extractMessagesFromContainer, extractVisibleMessages } = require('../extension/content');
+const { extractMessage, extractMessagesFromContainer, extractVisibleMessages } = require('../radar-extension/content');
 
 function loadFixture(name) {
   const html = fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
