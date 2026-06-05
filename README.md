@@ -105,3 +105,15 @@ curl 'http://localhost:8080/api/read/md?channel=identity-apac-team-only&sender=L
 ```
 
 `/api/read/md` returns markdown output. Same defaults and grouping as `/api/read/html`.
+
+### Thread by URL or ID
+
+```bash
+# Query by Slack archive URL
+curl 'http://localhost:8080/api/thread/md?url=https://compass-tech.slack.com/archives/CDA9DNYEP/p1780603701988869'
+
+# Query by channel + thread_ts
+curl 'http://localhost:8080/api/thread/md?channel=CDA9DNYEP&thread_ts=1780603701.988869'
+```
+
+`/api/thread/md` returns the full thread (root message + all replies) as markdown, ordered chronologically. Supports query by Slack archive URL (`?url=`) or by `?channel=` + `?thread_ts=`. The `p`-prefixed timestamp in Slack URLs is auto-normalised.

@@ -51,6 +51,20 @@ curl 'http://localhost:9901/api/read/html?from=2026-05-22&amp;to=2026-05-29'</co
 <li>Renders a full HTML page with an interactive outline sidebar (same look as the chrome-markdown-outline extension).</li>
 </ul>
 
+<h2>Read Thread by URL or ID</h2>
+
+<pre><code>curl 'http://localhost:9901/api/thread/md?url=https://compass-tech.slack.com/archives/CDA9DNYEP/p1780603701988869'
+curl 'http://localhost:9901/api/thread/md?channel=CDA9DNYEP&amp;thread_ts=1780603701.988869'</code></pre>
+
+<ul>
+<li>Method: <code>GET</code></li>
+<li>Response: <code>text/markdown</code></li>
+<li>Query a full thread (root message + all replies) by Slack archive URL or by <code>channel</code> + <code>thread_ts</code>.</li>
+<li>URL format: <code>https://&lt;team&gt;.slack.com/archives/&lt;channel_id&gt;/p&lt;timestamp&gt;</code></li>
+<li>The <code>p</code>-prefixed timestamp is auto-normalised to Slack <code>seconds.micros</code> format.</li>
+<li>Messages are ordered chronologically (oldest first). Root message is unindented; replies are indented.</li>
+</ul>
+
 <h2>Read Messages as JSON</h2>
 
 <pre><code>curl 'http://localhost:9901/api/read?channel=identity-apac-team-only&amp;sender=Lei&amp;from=2026-05-22&amp;to=2026-05-29'</code></pre>

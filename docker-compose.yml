@@ -8,10 +8,10 @@ services:
       - "9901:9901"
     volumes:
       # Persist SQLite database
-      - ./data:/data
+      - /Users/lei/dev/db/slack-radar:/data
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9901/"]
+      test: [ "CMD", "wget", "--spider", "-q", "http://localhost:9901/" ]
       interval: 30s
       timeout: 5s
       retries: 3

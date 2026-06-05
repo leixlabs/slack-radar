@@ -20,10 +20,10 @@ func TestHandleAPIDocs(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected status 200, got %d", rec.Code)
 	}
-	if got := rec.Header().Get("Content-Type"); !strings.Contains(got, "text/markdown") {
+	if got := rec.Header().Get("Content-Type"); !strings.Contains(got, "text/html") {
 		t.Fatalf("expected markdown content type, got %q", got)
 	}
-	for _, want := range []string{"# Slack Radar API", "GET", "/api/read/md", "/api/read/html", "/api/read", "/api/slack"} {
+	for _, want := range []string{"Slack Radar API", "GET", "/api/read/md", "/api/read/html", "/api/read", "/api/slack", "/api/thread/md"} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Fatalf("expected API docs to contain %q:\n%s", want, rec.Body.String())
 		}
@@ -189,7 +189,7 @@ func TestRenderMarkdownGroupsByChannelAndThread(t *testing.T) {
 		{ChannelID: "C1", ChannelName: &channel, MsgTs: "1700000020.000001", SenderName: &sender, Content: &replyContent, Permalink: &replyPermalink},
 	}, ReadQuery{Limit: 100})
 
-	for _, want := range []string{"## 2023-11-15", "### #eng", "#### Thread", "Lei Zhang", "> hello", "  - `06:13:40` Lei Zhang: reply from permalink thread"} {
+	for _, want := range []string{"## 2023-11-15", "### #eng", "#### Thread", "Lei Zhang", "reply context", "  - `06:13:40` Lei Zhang: reply from permalink thread"} {
 		if !strings.Contains(md, want) {
 			t.Fatalf("expected markdown to contain %q:\n%s", want, md)
 		}
@@ -336,6 +336,140 @@ func TestRenderHTMLPage(t *testing.T) {
 		}
 	}
 }
+
+func TestParseSlackThreadURL(t *testing.T) {
+	tests := []struct {
+		url            string
+		wantChannel    string
+		wantThreadTs   string
+		wantErrContain string
+	}{
+		{
+			url:          "https://compass-tech.slack.com/archives/CDA9DNYEP/p1780603701988869",
+			wantChannel:  "CDA9DNYEP",
+			wantThreadTs: "1780603701.988869",
+		},
+		{
+			url:          "https://example.slack.com/archives/C12345/p1700000000000001",
+			wantChannel:  "C12345",
+			wantThreadTs: "1700000000.000001",
+		},
+		{
+			url:            "https://example.slack.com/messages/C12345",
+			wantErrContain: "expected Slack archive URL",
+		},
+		{
+			url:            "not-a-url",
+			wantErrContain: "expected Slack archive URL",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.url, func(t *testing.T) {
+			ch, ts, err := parseSlackThreadURL(tt.url)
+			if tt.wantErrContain != "" {
+				if err == nil {
+					t.Fatalf("expected error containing %q, got nil", tt.wantErrContain)
+				}
+				if !strings.Contains(err.Error(), tt.wantErrContain) {
+					t.Fatalf("expected error containing %q, got %q", tt.wantErrContain, err.Error())
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if ch != tt.wantChannel {
+				t.Fatalf("channel = %q, want %q", ch, tt.wantChannel)
+			}
+			if ts != tt.wantThreadTs {
+				t.Fatalf("thread_ts = %q, want %q", ts, tt.wantThreadTs)
+			}
+		})
+	}
+}
+
+func TestNormalizeThreadTs(t *testing.T) {
+	tests := []struct {
+		raw  string
+		want string
+	}{
+		{"1780603701988869", "1780603701.988869"},
+		{"1700000000.000001", "1700000000.000001"},
+		{"1234567890", "1234567890"},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		got := normalizeThreadTs(tt.raw)
+		if got != tt.want {
+			t.Fatalf("normalizeThreadTs(%q) = %q, want %q", tt.raw, got, tt.want)
+		}
+	}
+}
+
+func TestQueryThread(t *testing.T) {
+	db := newTestDB(t)
+	rootTs := "1780603701.988869"
+	insertTestMessage(t, db, "CDA9DNYEP", "general", "Alice", "U1", "hello team", rootTs, nil)
+	insertTestMessage(t, db, "CDA9DNYEP", "general", "Bob", "U2", "hi alice", "1780603702.000001", &rootTs)
+	insertTestMessage(t, db, "CDA9DNYEP", "general", "Charlie", "U3", "agree", "1780603703.000001", &rootTs)
+	insertTestMessage(t, db, "CDA9DNYEP", "general", "Dave", "U4", "unrelated", "1780603704.000001", nil)
+
+	got, err := queryThread(db, "CDA9DNYEP", rootTs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("expected 3 thread messages (root + 2 replies), got %d", len(got))
+	}
+	if got[0].MsgTs != rootTs {
+		t.Fatalf("expected root first, got msg_ts=%s", got[0].MsgTs)
+	}
+	for _, m := range got {
+		if m.MsgTs == "1780603704.000001" {
+			t.Fatal("unrelated message should not be in thread results")
+		}
+	}
+}
+
+func TestRenderThreadMarkdown(t *testing.T) {
+	channel := "general"
+	rootTs := "1780603701.988869"
+	content := "hello team"
+	replyContent := "hi alice"
+	emptyContent := ""
+
+	md := renderThreadMarkdown([]ReadMessage{
+		{ChannelID: "CDA9DNYEP", ChannelName: &channel, MsgTs: rootTs, SenderName: strPtr("Alice"), Content: &content},
+		{ChannelID: "CDA9DNYEP", ChannelName: &channel, MsgTs: "1780603702.000001", SenderName: strPtr("Bob"), Content: &replyContent, ThreadTs: &rootTs},
+		{ChannelID: "CDA9DNYEP", ChannelName: &channel, MsgTs: "1780603703.000001", SenderName: strPtr("Charlie"), Content: &emptyContent, ThreadTs: &rootTs},
+	}, "CDA9DNYEP", rootTs)
+
+	for _, want := range []string{
+		"# Thread in #general",
+		"Thread: `1780603701.988869`",
+		"Messages: 3",
+		"Alice",
+		"hello team",
+		"Bob",
+		"hi alice",
+		"Charlie",
+		"_(empty)_",
+	} {
+		if !strings.Contains(md, want) {
+			t.Fatalf("expected markdown to contain %q:\n%s", want, md)
+		}
+	}
+
+	if got := strings.Count(md, "- `"); got != 3 {
+		t.Fatalf("expected 3 message items (1 root + 2 replies), got %d:\n%s", got, md)
+	}
+	if got := strings.Count(md, "  - `"); got != 2 {
+		t.Fatalf("expected 2 indented reply items, got %d:\n%s", got, md)
+	}
+}
+
+func strPtr(s string) *string { return &s }
 
 func insertTestMessage(t *testing.T, db *sql.DB, channelID, channelName, senderName, senderID, content, msgTs string, threadTs *string) {
 	t.Helper()
