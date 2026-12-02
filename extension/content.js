@@ -67,6 +67,14 @@ function extractMessagesFromContainer(container, scope) {
       applyThreadTsFallback(msg);
       messages.push(msg);
     }
+  } else if (scope === 'unreadsView') {
+    for (const el of els) {
+      const msg = extractWithSender(el);
+      if (!msg) continue;
+      msg.thread_ts = null;
+      applyThreadTsFallback(msg);
+      messages.push(msg);
+    }
   } else if (scope === 'threadsView') {
     for (const el of els) {
       const msg = extractWithSender(el);
@@ -139,15 +147,32 @@ function canCompactIntoPrevious(prev, msg) {
   );
 }
 
+// Unreads view: map channel_id -> real channel name from the section headers.
+function extractUnreadsChannelNames(root = document) {
+  const names = {};
+  root.querySelectorAll(SELECTORS.unreadsHeaderChannel).forEach((ent) => {
+    const id = ent.getAttribute('data-channel-id');
+    const name = ent.querySelector(SELECTORS.inlineChannelName)?.textContent.trim();
+    if (id && name) names[id] = name;
+  });
+  return names;
+}
+
 function extractVisibleMessages(root = document) {
   const messages = [];
   const primaryPane = root.querySelector(SELECTORS.primaryPane);
-  if (primaryPane && !primaryPane.querySelector(SELECTORS.threadsView)) {
+  const isAggregate = primaryPane &&
+    (primaryPane.querySelector(SELECTORS.threadsView) || primaryPane.querySelector(SELECTORS.unreadsView));
+  if (primaryPane && !isAggregate) {
     messages.push(...extractMessagesFromContainer(primaryPane, 'primary'));
   }
 
   root.querySelectorAll(SELECTORS.flexpane).forEach((flexpane) => {
     messages.push(...extractMessagesFromContainer(flexpane, 'flexpane'));
+  });
+
+  root.querySelectorAll(SELECTORS.unreadsView).forEach((unreadsView) => {
+    messages.push(...extractMessagesFromContainer(unreadsView, 'unreadsView'));
   });
 
   root.querySelectorAll(SELECTORS.threadsView).forEach((threadsView) => {
@@ -201,6 +226,7 @@ let sentMessages = new Map();
 let teamId = null;
 let channelId = null;
 let channelName = null;
+let unreadsChannelNames = {};
 
 function parseUrl() {
   // Only match explicit channel/DM IDs (C.../D...); skip /threads and other views
@@ -256,7 +282,7 @@ function sendMessages(messages) {
       action: 'save',
       team_id: teamId,
       channel_id: gid,
-      channel_name: channelName || null,
+      channel_name: unreadsChannelNames[gid] || (gid === channelId ? channelName : null) || null,
       messages: msgs,
     });
   }
@@ -293,6 +319,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
   function scanVisibleMessages() {
     parseUrl();
     channelName = getChannelName();
+    unreadsChannelNames = extractUnreadsChannelNames(document);
     sendMessages(extractVisibleMessages(document));
   }
 
@@ -314,7 +341,8 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
     channelName = getChannelName();
     console.log('[Slack Extractor] parseUrl:', { teamId, channelId, channelName, hasChannel });
 
-    if (!hasChannel && !document.querySelector(SELECTORS.threadsView)) return;
+    if (!hasChannel && !document.querySelector(SELECTORS.threadsView) &&
+        !document.querySelector(SELECTORS.unreadsView)) return;
 
     waitForEl(SELECTORS.primaryPane, () => {
       scanVisibleMessages();
@@ -345,6 +373,12 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
           scheduleVisibleScans([250, 750, 1500]);
         }
 
+        // Unreads aggregation view appeared
+        if (node.matches?.(SELECTORS.unreadsView) || node.querySelector?.(SELECTORS.unreadsView)) {
+          shouldScanVisible = true;
+          scheduleVisibleScans([250, 750, 1500]);
+        }
+
         // Slack often adds a virtual-list item that contains the message container.
         if (nodeContainsMessageContainer(node)) {
           shouldScanVisible = true;
@@ -361,5 +395,5 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { extractMessage, extractMessagesFromContainer, extractVisibleMessages, nodeContainsMessageContainer, buildDomDebugSnapshot };
+  module.exports = { extractMessage, extractMessagesFromContainer, extractVisibleMessages, extractUnreadsChannelNames, nodeContainsMessageContainer, buildDomDebugSnapshot };
 }
