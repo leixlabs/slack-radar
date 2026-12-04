@@ -9,7 +9,7 @@
     "128": "icons/icon-128.png"
   },
   "permissions": ["webNavigation", "storage", "contextMenus"],
-  "host_permissions": ["https://app.slack.com/*", "http://localhost/*", "http://127.0.0.1/*"],
+  "host_permissions": ["https://app.slack.com/*", "http://*/*", "https://*/*"],
   "action": {
     "default_title": "Slack Radar",
     "default_popup": "popup.html"

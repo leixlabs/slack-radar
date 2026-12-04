@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <title>Slack Extractor Settings</title>
   <style>
-    body { font-family: system-ui, sans-serif; padding: 24px; max-width: 420px; color: #1d1c1d; }
+    body { font-family: system-ui, sans-serif; padding: 24px; max-width: 520px; color: #1d1c1d; }
     label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
     input { width: 100%; box-sizing: border-box; padding: 8px 10px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; }
     input:focus { outline: none; border-color: #4a154b; box-shadow: 0 0 0 2px #e8d5ea; }
@@ -12,8 +12,12 @@
     button { padding: 8px 16px; font-size: 13px; border: none; border-radius: 4px; cursor: pointer; }
     #save { background: #4a154b; color: #fff; }
     #save:hover { background: #3b1040; }
-    #reset { background: #f0f0f0; color: #444; }
+    #reset, #test { background: #f0f0f0; color: #444; }
+    #test:disabled { opacity: 0.6; cursor: not-allowed; }
     #status { font-size: 12px; color: #007a5a; }
+    #testResult { margin-top: 14px; font-size: 12px; line-height: 1.5; min-height: 1.5em; word-break: break-all; }
+    #testResult.ok { color: #007a5a; }
+    #testResult.fail { color: #e01e5a; }
   </style>
 </head>
 <body>
@@ -27,9 +31,11 @@
   </div>
   <div class="row">
     <button id="save">Save</button>
+    <button id="test" type="button">Test endpoint</button>
     <button id="reset">Reset to default</button>
     <span id="status"></span>
   </div>
+  <div id="testResult"></div>
   <script src="options.js"></script>
 </body>
 </html>
