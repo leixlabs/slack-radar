@@ -28,7 +28,9 @@
 
 <pre><code>curl 'http://localhost:9901/api/read/md'
 curl 'http://localhost:9901/api/read/md?channel=identity-apac-team-only&amp;sender=Lei'
-curl 'http://localhost:9901/api/read/md?from=2026-05-22&amp;to=2026-05-29'</code></pre>
+curl 'http://localhost:9901/api/read/md?from=2026-05-22&amp;to=2026-05-29'
+curl 'http://localhost:9901/api/read/md?q=hiring&amp;channel=eng'
+curl 'http://localhost:9901/api/read/md?q=%22open%20role%22%20kafka'</code></pre>
 
 <ul>
 <li>Method: <code>GET</code></li>
@@ -83,6 +85,7 @@ curl 'http://localhost:9901/api/thread/md?channel=CDA9DNYEP&amp;thread_ts=178060
 <tr><th>Parameter</th><th>Description</th></tr>
 <tr><td><code>channel</code>, <code>channel_id</code>, <code>channel_name</code></td><td>Exact channel ID or name.</td></tr>
 <tr><td><code>sender</code></td><td>Prefix match against sender name or sender ID.</td></tr>
+<tr><td><code>q</code>, <code>search</code>, <code>keyword</code></td><td>Keyword search on message content (case-insensitive substring). Whitespace-separated terms are ANDed; wrap a phrase in double quotes. Without <code>from</code>/<code>to</code>, a search covers all history instead of the last 7 days.</td></tr>
 <tr><td><code>from</code>, <code>since</code>, <code>start</code></td><td>Start time.</td></tr>
 <tr><td><code>to</code>, <code>until</code>, <code>end</code></td><td>End time.</td></tr>
 <tr><td><code>limit</code></td><td>Max rows, defaults to <code>1000</code>.</td></tr>

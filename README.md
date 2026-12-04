@@ -81,6 +81,7 @@ Supported query parameters can be combined with AND semantics:
 
 - `channel`, `channel_id`, or `channel_name`: exact channel ID/name match
 - `sender`: prefix match against `sender_name` or `sender_id`
+- `q`, `search`, or `keyword`: keyword search on message content (case-insensitive substring; whitespace-separated terms are ANDed, `"quoted phrase"` kept together). Without `from`/`to`, a search covers all history rather than the default last 7 days
 - `from`, `since`, or `start`: start time
 - `to`, `until`, or `end`: end time
 - `limit`: max rows, defaults to `1000`

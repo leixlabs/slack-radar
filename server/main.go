@@ -90,6 +90,7 @@ type ReadMessage struct {
 type ReadQuery struct {
 	Channel string `json:"channel,omitempty"`
 	Sender  string `json:"sender,omitempty"`
+	Q       string `json:"q,omitempty"`
 	FromTs  string `json:"from_ts,omitempty"`
 	ToTs    string `json:"to_ts,omitempty"`
 	Limit   int    `json:"limit"`
@@ -396,6 +397,7 @@ func readQueryFromRequest(r *http.Request, defaultLastSevenDays bool) (ReadQuery
 	query := ReadQuery{
 		Channel: strings.TrimSpace(firstQuery(values, "channel", "channel_id", "channel_name")),
 		Sender:  strings.TrimSpace(values.Get("sender")),
+		Q:       strings.TrimSpace(firstQuery(values, "q", "search", "keyword")),
 		Limit:   1000,
 	}
 
@@ -409,7 +411,8 @@ func readQueryFromRequest(r *http.Request, defaultLastSevenDays bool) (ReadQuery
 
 	fromRaw := strings.TrimSpace(firstQuery(values, "from", "since", "start"))
 	toRaw := strings.TrimSpace(firstQuery(values, "to", "until", "end"))
-	if defaultLastSevenDays && fromRaw == "" && toRaw == "" {
+	// A keyword search spans all stored history unless a time range is given.
+	if defaultLastSevenDays && fromRaw == "" && toRaw == "" && query.Q == "" {
 		fromRaw = time.Now().AddDate(0, 0, -7).Format(time.RFC3339)
 	}
 
@@ -484,6 +487,10 @@ func queryMessages(db *sql.DB, query ReadQuery) ([]ReadMessage, error) {
 		prefix := query.Sender + "%"
 		args = append(args, prefix, prefix)
 	}
+	for _, term := range searchTerms(query.Q) {
+		where = append(where, `content LIKE ? ESCAPE '\'`)
+		args = append(args, "%"+escapeLike(term)+"%")
+	}
 	if query.FromTs != "" {
 		where = append(where, "CAST(msg_ts AS REAL) >= CAST(? AS REAL)")
 		args = append(args, query.FromTs)
@@ -521,6 +528,39 @@ LIMIT ?`
 	inferMissingThreadTs(messages)
 	sortReadMessages(messages)
 	return messages, nil
+}
+
+// searchTerms splits a search string on whitespace; double-quoted segments
+// are kept together as one phrase. All terms must match (AND).
+func searchTerms(q string) []string {
+	var terms []string
+	var cur strings.Builder
+	inQuote := false
+	flush := func() {
+		if s := strings.TrimSpace(cur.String()); s != "" {
+			terms = append(terms, s)
+		}
+		cur.Reset()
+	}
+	for _, r := range q {
+		switch {
+		case r == '"':
+			inQuote = !inQuote
+			if !inQuote {
+				flush()
+			}
+		case !inQuote && (r == ' ' || r == '\t' || r == '\n'):
+			flush()
+		default:
+			cur.WriteRune(r)
+		}
+	}
+	flush()
+	return terms
+}
+
+func escapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
 func inferMissingThreadTs(messages []ReadMessage) {
@@ -608,6 +648,9 @@ func renderMarkdown(messages []ReadMessage, query ReadQuery) string {
 	}
 	if query.Sender != "" {
 		b.WriteString(fmt.Sprintf("- Sender prefix: `%s`\n", query.Sender))
+	}
+	if query.Q != "" {
+		b.WriteString(fmt.Sprintf("- Search: `%s`\n", query.Q))
 	}
 	if query.FromTs != "" {
 		b.WriteString(fmt.Sprintf("- From: %s\n", formatSlackTs(query.FromTs)))

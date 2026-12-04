@@ -64,6 +64,64 @@ func TestQueryMessagesWithANDFilters(t *testing.T) {
 	}
 }
 
+func TestSearchTerms(t *testing.T) {
+	got := searchTerms(`kafka  "open role"  hiring`)
+	want := []string{"kafka", "open role", "hiring"}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+	if len(searchTerms("   ")) != 0 {
+		t.Fatal("blank query should yield no terms")
+	}
+}
+
+func TestQueryMessagesKeywordSearch(t *testing.T) {
+	db := newTestDB(t)
+	insertTestMessage(t, db, "C1", "eng", "A", "U1", "We are Hiring a Kafka engineer", "1700000000.000001", nil)
+	insertTestMessage(t, db, "C1", "eng", "A", "U1", "hiring a designer", "1700000010.000001", nil)
+	insertTestMessage(t, db, "C2", "ops", "B", "U2", "100% uptime goal", "1700000020.000001", nil)
+	insertTestMessage(t, db, "C2", "ops", "B", "U2", "1000 uptime goal", "1700000030.000001", nil)
+
+	count := func(q ReadQuery) int {
+		t.Helper()
+		q.Limit = 100
+		got, err := queryMessages(db, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(got)
+	}
+
+	if n := count(ReadQuery{Q: "hiring"}); n != 2 {
+		t.Fatalf("case-insensitive match: expected 2, got %d", n)
+	}
+	if n := count(ReadQuery{Q: "hiring kafka"}); n != 1 {
+		t.Fatalf("AND terms: expected 1, got %d", n)
+	}
+	if n := count(ReadQuery{Q: "hiring", Channel: "ops"}); n != 0 {
+		t.Fatalf("search + channel filter: expected 0, got %d", n)
+	}
+	if n := count(ReadQuery{Q: "100%"}); n != 1 {
+		t.Fatalf("LIKE wildcard must be escaped: expected 1, got %d", n)
+	}
+}
+
+func TestSearchSkipsDefaultSevenDayWindow(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/api/read/md?q=kafka", nil)
+	query, err := readQueryFromRequest(req, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if query.Q != "kafka" || query.FromTs != "" {
+		t.Fatalf("expected search without default window, got %+v", query)
+	}
+}
+
 func TestQueryMessagesOrdersNewestDayFirst(t *testing.T) {
 	db := newTestDB(t)
 	insertTestMessage(t, db, "C1", "eng", "Lei Zhang", "U1", "old", "1700000000.000001", nil)
